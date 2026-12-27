@@ -1,4 +1,5 @@
-#define AppVersion "1.0.0"
+#define AppVersion "2.0.0"
+#include "..\build\SuperCC\runtime-min.iss"
 
 [Setup]
 AppId=SuperCC
@@ -24,6 +25,8 @@ UninstallDisplayIcon={app}\SuperCC.exe
 
 [Files]
 Source: "..\dist\SuperCC.exe"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\THIRD_PARTY_NOTICES.md"; DestDir: "{app}"; Flags: ignoreversion
+Source: "..\licenses\*"; DestDir: "{app}\licenses"; Flags: ignoreversion recursesubdirs
 
 [Icons]
 Name: "{autodesktop}\SuperCC"; Filename: "{app}\SuperCC.exe"; WorkingDir: "{app}"; HotKey: "ctrl+alt+c"; Check: DesktopWithHotkey
@@ -37,7 +40,61 @@ Filename: "{app}\SuperCC.exe"; Description: "Launch SuperCC"; Flags: nowait runa
 [Code]
 var
   Shortcuts: TInputOptionWizardPage;
+  RuntimeDownload: TDownloadWizardPage;
   HotkeyWanted, HotkeyEnabled, RemoveUserData: Boolean;
+
+function HasVisualCppRuntime: Boolean;
+var
+  Installed, Major, Minor, Build: Cardinal;
+begin
+  Result := False;
+  if not RegQueryDWordValue(HKLM64,
+    'SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64',
+    'Installed', Installed) then Exit;
+  if Installed <> 1 then Exit;
+  if not RegQueryDWordValue(HKLM64,
+    'SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64',
+    'Major', Major) then Exit;
+  if not RegQueryDWordValue(HKLM64,
+    'SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64',
+    'Minor', Minor) then Exit;
+  if not RegQueryDWordValue(HKLM64,
+    'SOFTWARE\Microsoft\VisualStudio\14.0\VC\Runtimes\x64',
+    'Bld', Build) then Exit;
+  Result := (Major > {#RuntimeMajor}) or
+    ((Major = {#RuntimeMajor}) and (Minor > {#RuntimeMinor})) or
+    ((Major = {#RuntimeMajor}) and (Minor = {#RuntimeMinor}) and
+     (Build >= {#RuntimeBuild}));
+end;
+
+function PrepareToInstall(var NeedsRestart: Boolean): String;
+var
+  ExitCode: Integer;
+begin
+  Result := '';
+  if HasVisualCppRuntime then Exit;
+  try
+    RuntimeDownload.Show;
+    try
+      RuntimeDownload.Clear;
+      RuntimeDownload.Add('https://aka.ms/vc14/vc_redist.x64.exe',
+        'vc_redist.x64.exe', '');
+      RuntimeDownload.Download;
+    finally
+      RuntimeDownload.Hide;
+    end;
+    if not ShellExec('runas', ExpandConstant('{tmp}\vc_redist.x64.exe'),
+      '/install /norestart', '', SW_SHOWNORMAL, ewWaitUntilTerminated, ExitCode) then
+      Result := 'The Microsoft Visual C++ runtime installation could not be started.'
+    else if ExitCode = 3010 then
+      Result := 'Restart Windows to finish installing the Microsoft Visual C++ runtime, then run Setup again.'
+    else if not HasVisualCppRuntime then
+      Result := 'The Microsoft Visual C++ runtime installation did not complete.';
+  except
+    Result := 'Could not download or install the Microsoft Visual C++ runtime. ' +
+      GetExceptionMessage;
+  end;
+end;
 
 procedure UpdateHotkey(Sender: TObject);
 var
@@ -53,6 +110,8 @@ end;
 
 procedure InitializeWizard;
 begin
+  RuntimeDownload := CreateDownloadPage('Microsoft Visual C++ runtime',
+    'Downloading the runtime from Microsoft.', nil);
   Shortcuts := CreateInputOptionPage(wpSelectDir, 'Shortcuts',
     'Choose where to create shortcuts',
     'Ctrl+Alt+C requires a Desktop or Start menu shortcut.', False, False);

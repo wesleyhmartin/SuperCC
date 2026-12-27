@@ -44,3 +44,16 @@ Review the uninstall data path carefully before reusing the deletion code.
 Inno's documentation covers [installation scope](https://jrsoftware.org/ishelp/topic_setup_privilegesrequiredoverridesallowed.htm),
 [shortcuts](https://jrsoftware.org/ishelp/topic_iconssection.htm) and
 [uninstaller parameters](https://jrsoftware.org/ishelp/topic_uninstcmdline.htm).
+
+## Microsoft runtime prerequisite
+
+The installer checks for the x64 Visual C++ v14 runtime. If missing or too old, it
+downloads the official package from Microsoft and opens Microsoft’s installer.
+Internet access and administrator permission may be required. Installation
+stops if the runtime cannot be installed. The portable build requires the
+runtime to be installed separately.
+
+The build specification records the highest major, minor and build version of
+the excluded runtime DLLs. Setup compares that version with the registered
+runtime. Run the build script before compiling the installer so it generates
+build\SuperCC\runtime-min.iss. Test on a clean Windows machine.
