@@ -75,8 +75,19 @@ Screen reader behavior depends on the installed reader and wxPython version.
 Full Narrator or NVDA testing has not been performed.
 
 Settings, variables and history are saved in
-`%LOCALAPPDATA%\CalcConvert\state.json`. Clear history and variables from their
-respective tabs. The app works offline.
+`%LOCALAPPDATA%\SuperCC\state.json`. Clear history and variables from their
+respective tabs.
+
+SuperCC can check GitHub for updates at startup. Use Settings to disable
+automatic checks or Help > Check for updates to check manually. Available
+installers can be downloaded in the app and launched after confirmation.
+
+## Licensing
+
+Original SuperCC code and documentation are offered under CC0 1.0.
+Third-party components retain their own terms. See
+[Third-party notices](THIRD_PARTY_NOTICES.md) and the `licenses` directory.
+Use Help > Third-party notices in the app to read them.
 
 ## Verification
 
@@ -87,3 +98,11 @@ Run `python -m unittest -v` from this folder for the engine tests.
 - [NIST conversion factors](https://www.nist.gov/pml/special-publication-811/nist-guide-si-appendix-b-conversion-factors)
 - [NIST temperature guidance](https://www.nist.gov/pml/owm/si-units-temperature)
 - [Microsoft keyboard accessibility guidance](https://learn.microsoft.com/en-us/windows/apps/design/accessibility/keyboard-accessibility)
+
+## Windows runtime prerequisite
+
+Future portable builds require the Microsoft Visual C++ v14 x64 runtime.
+If it is missing, install it from [Microsoft](https://learn.microsoft.com/en-us/cpp/windows/latest-supported-vc-redist).
+The SuperCC installer downloads the official Microsoft installer when it
+does not detect the runtime. It may request administrator permission.
+See [licensing guidance](docs/LICENSE-COMPLIANCE.md) for details.
