@@ -8,14 +8,12 @@ offline. Type an expression on the Calculator tab and press Enter.
 The result receives focus so you can read or copy it with Ctrl+C.
 
 Use Alt+1 for Calculator, Alt+2 for Converter, Alt+3 for History and Alt+4
-for Settings. Ctrl+L selects the calculator expression. Tab and Shift+Tab
-move between controls. Typing on the calculator or converter tab usually
-returns focus to its input field. Space activates a focused button.
+for Settings. Ctrl+L selects the calculator expression. Typing on the calculator or converter tab usually
+returns focus to its input field. 
 Shift+Backspace clears the active input. In Calculator, Up and Down recall
 previous expressions from history. Down past the newest restores your draft.
 The menu bar also provides page navigation, input clearing and tool commands.
-F1 opens this guide. Use Ctrl+F in a text editor if you want to search
-the Markdown file directly.
+F1 opens this guide. 
 
 ## Arithmetic
 
@@ -35,7 +33,7 @@ notation such as 1.5e3 are supported. Negative numbers use a leading -.
 Calculations use real numbers. Floating-point results may have rounding
 error, and very large or deeply nested expressions are limited.
 
-## Money and payment fees
+## Money
 
 The $ character is ignored during evaluation. If it appears anywhere in
 the input, the result starts with $ and shows at least two decimal
@@ -43,19 +41,6 @@ places. Additional displayed precision is retained.
 
     $10 + $2.5          = $12.50
     $1 * 2.9%           = $0.029
-
-To find what remains from a $1 payment after a 2.9% fee plus $0.30:
-
-    $1 - ($1 * 2.9% + $0.30) = $0.671
-
-The percentage fee is $0.029 and the fixed fee is $0.30. The net is
-approximately $0.67 when rounded to cents. Actual settlement can depend
-on the processor's rounding rules. The calculator keeps the unrounded
-value for further calculations.
-
-For a $25 payment, enter:
-
-    $25 - ($25 * 2.9% + $0.30) = $23.975
 
 ## Variables and reusable expressions
 

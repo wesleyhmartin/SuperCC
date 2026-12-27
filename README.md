@@ -1,17 +1,9 @@
 # SuperCC
 
-A wxPython desktop calculator and unit converter for Windows.
-
+A desktop calculator and unit converter for Windows.
 See [the full guide and worked examples](DOCS.md), or press F1 in the app.
-Settings save automatically as you change them.
-
-## Launch
-
-Download the portable executable or installer from the GitHub Releases page.
-The portable executable runs without installing Python. The installer offers
-optional shortcuts, including Ctrl+Alt+C. Windows shortcut hotkeys may take
-a moment to register after sign-in.
-
+Download the portable executable or installer from the Releases page.
+The portable executable runs without installing the app. 
 To run from source, install Python 3.11 or newer and wxPython with
 `python -m pip install -r requirements.txt`, then run `pythonw launch.pyw`.
 
