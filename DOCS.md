@@ -3,8 +3,7 @@
 ## Getting started
 
 Launch SuperCC from the executable or an installed shortcut. If enabled,
-Ctrl+Alt+C launches it. The app runs
-offline. Type an expression on the Calculator tab and press Enter.
+Ctrl+Alt+C launches it. Type an expression on the Calculator tab and press Enter.
 The result receives focus so you can read or copy it with Ctrl+C.
 
 Use Alt+1 for Calculator, Alt+2 for Converter, Alt+3 for History and Alt+4
@@ -157,6 +156,20 @@ maximum history length. Tools > Restore default settings resets these options.
 Settings, variables and history are stored in
 %LOCALAPPDATA%\SuperCC\state.json. On first use, SuperCC reads the older
 CalcConvert state if no SuperCC state exists.
+
+## Updates
+
+SuperCC checks GitHub for a stable release at startup when Check for updates
+at startup is enabled in Settings. Turn it off to stop automatic checks.
+Help > Check for updates runs a check on demand.
+
+When a newer release is available, SuperCC shows its notes. Choose Download
+installer to download it in the app, or Later to dismiss the offer. The
+progress dialog can cancel the download. After downloading, you can choose
+whether to launch the installer. SuperCC closes if you launch it.
+
+Downloads are saved under %LOCALAPPDATA%\SuperCC\Updates. Existing
+installations and portable executables are never replaced by the app itself.
 
 ## Troubleshooting
 

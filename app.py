@@ -2,10 +2,13 @@
 import json
 import os
 from pathlib import Path
+import queue
+import threading
 import wx
 from engine import evaluate, convert, UNITS, format_number, format_dollars, UnknownVariable
+import updater
 
-DEFAULTS = {"degrees": True, "digits": 12, "font_size": 12, "history_limit": 100}
+DEFAULTS = {"degrees": True, "digits": 12, "font_size": 12, "history_limit": 100, "check_updates": True}
 DATA_ROOT = Path(os.environ.get("LOCALAPPDATA", str(Path.home())))
 DATA = DATA_ROOT / "SuperCC" / "state.json"
 LEGACY_DATA = DATA_ROOT / "CalcConvert" / "state.json"
@@ -57,6 +60,13 @@ class MainFrame(wx.Frame):
     def __init__(self):
         super().__init__(None, title="SuperCC", size=(850, 700))
         self.state = load_state()
+        self.update_events = queue.Queue()
+        self.update_timer = wx.Timer(self)
+        self.Bind(wx.EVT_TIMER, self.poll_updates, self.update_timer)
+        self.update_busy = False
+        self.download_dialog = None
+        self.update_cancel = None
+        self.closing = False
         self.last = 0
         self.recall_index = None
         self.recall_draft = ""
@@ -75,6 +85,10 @@ class MainFrame(wx.Frame):
         self.refresh_variables()
         self.Centre()
         self.expr.SetFocus()
+        if self.state["settings"]["check_updates"]:
+            self.startup_check = wx.CallLater(1200, self.check_updates)
+        else:
+            self.startup_check = None
 
     def make_menus(self):
         bar = wx.MenuBar()
@@ -107,6 +121,9 @@ class MainFrame(wx.Frame):
 
         help_menu = wx.Menu()
         add(help_menu, "&Guide\tF1", self.help)
+        add(help_menu, "What's New", self.whats_new)
+        add(help_menu, "Check for updates", lambda: self.check_updates(manual=True))
+        add(help_menu, "Third-party notices", self.third_party_notices)
         bar.Append(help_menu, "&Help")
         self.SetMenuBar(bar)
 
@@ -232,6 +249,10 @@ class MainFrame(wx.Frame):
         self.label(p, box, "Changes are saved automatically.")
         self.label(p, box, "Use Tools > Restore default settings to reset these options.")
         self.degrees.Bind(wx.EVT_CHECKBOX, self.settings_changed)
+        self.update_setting = wx.CheckBox(p, label="Check for updates at startup")
+        self.update_setting.SetValue(self.state["settings"]["check_updates"])
+        box.Add(self.update_setting, 0, wx.ALL, 10)
+        self.update_setting.Bind(wx.EVT_CHECKBOX, self.settings_changed)
         for spin in self.spins.values():
             spin.Bind(wx.EVT_SPINCTRL, self.settings_changed)
             spin.Bind(wx.EVT_TEXT, self.settings_changed)
@@ -462,6 +483,7 @@ class MainFrame(wx.Frame):
 
     def save_settings(self):
         self.state["settings"] = {"degrees": self.degrees.GetValue(),
+                                  "check_updates": self.update_setting.GetValue(),
                                   **{k: v.GetValue() for k, v in self.spins.items()}}
         self.save()
         self.apply_font()
@@ -472,6 +494,7 @@ class MainFrame(wx.Frame):
         if self.settings_timer:
             self.settings_timer.Stop()
         self.degrees.SetValue(DEFAULTS["degrees"])
+        self.update_setting.SetValue(DEFAULTS["check_updates"])
         for k, v in self.spins.items():
             v.SetValue(DEFAULTS[k])
         self.save_settings()
@@ -526,6 +549,159 @@ class MainFrame(wx.Frame):
                 field.WriteText(chr(char))
                 return
         event.Skip()
+
+    def check_updates(self, manual=False):
+        if self.closing:
+            return
+        if self.update_busy:
+            if manual:
+                self.SetStatusText("An update operation is already running.")
+            return
+        self.update_busy = True
+        self.update_timer.Start(150)
+        if manual:
+            self.SetStatusText("Checking for updates…")
+
+        def worker():
+            try:
+                self.update_events.put(("check", manual, updater.latest_release(), None))
+            except Exception as exc:
+                self.update_events.put(("check", manual, None, str(exc)))
+        threading.Thread(target=worker, daemon=True).start()
+
+    def offer_update(self, release):
+        dialog = wx.Dialog(self, title="SuperCC update available", size=(560, 400),
+                           style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
+        box = wx.BoxSizer(wx.VERTICAL)
+        label = wx.StaticText(dialog, label="SuperCC " + release["tag"] + " is available.")
+        box.Add(label, 0, wx.ALL, 12)
+        notes = wx.TextCtrl(dialog, value=release["notes"] or "No release notes provided.",
+                            style=wx.TE_MULTILINE | wx.TE_READONLY)
+        notes.SetName("Release notes")
+        box.Add(notes, 1, wx.EXPAND | wx.LEFT | wx.RIGHT, 12)
+        buttons = wx.BoxSizer(wx.HORIZONTAL)
+        download = wx.Button(dialog, wx.ID_OK, "Download installer")
+        download.Enable(bool(release["url"]))
+        later = wx.Button(dialog, wx.ID_CANCEL, "Later")
+        buttons.Add(download, 0, wx.RIGHT, 8)
+        buttons.Add(later)
+        box.Add(buttons, 0, wx.ALIGN_RIGHT | wx.ALL, 12)
+        dialog.SetSizer(box)
+        answer = dialog.ShowModal()
+        dialog.Destroy()
+        if answer == wx.ID_OK and release["url"]:
+            self.download_update(release)
+
+    def download_update(self, release):
+        self.update_busy = True
+        self.update_cancel = threading.Event()
+        cancel = self.update_cancel
+        self.download_percent = 0
+        self.download_dialog = wx.ProgressDialog(
+            "Downloading SuperCC", "Starting download…", maximum=100, parent=self,
+            style=wx.PD_APP_MODAL | wx.PD_CAN_ABORT | wx.PD_ELAPSED_TIME)
+        self.update_timer.Start(150)
+
+        def worker():
+            try:
+                path = updater.download_installer(
+                    release, DATA_ROOT / "SuperCC" / "Updates", cancel,
+                    lambda count, total: self.update_events.put(("progress", count, total)))
+                self.update_events.put(("download", path, None))
+            except Exception as exc:
+                self.update_events.put(("download", None, str(exc)))
+        threading.Thread(target=worker, daemon=True).start()
+
+    def poll_updates(self, event):
+        while True:
+            try:
+                item = self.update_events.get_nowait()
+            except queue.Empty:
+                break
+            if item[0] == "check":
+                _, manual, release, error = item
+                self.update_busy = False
+                self.update_timer.Stop()
+                if self.closing:
+                    return
+                if error:
+                    self.SetStatusText("Update check unavailable.")
+                    if manual:
+                        wx.MessageBox("Could not check for updates.\n" + error, "Updates",
+                                      wx.OK | wx.ICON_WARNING, self)
+                elif release["version"] > updater.version_parts(updater.VERSION):
+                    self.offer_update(release)
+                elif manual:
+                    wx.MessageBox("SuperCC is up to date.", "Updates", wx.OK | wx.ICON_INFORMATION, self)
+            elif item[0] == "progress":
+                _, count, total = item
+                self.download_percent = min(99, int(count * 100 / total)) if total else 0
+            elif item[0] == "download":
+                _, path, error = item
+                cancelled = self.update_cancel.is_set()
+                self.download_dialog.Destroy()
+                self.download_dialog = None
+                self.update_busy = False
+                self.update_timer.Stop()
+                if self.closing:
+                    return
+                if error:
+                    if not cancelled:
+                        wx.MessageBox("Download failed.\n" + error, "Updates", wx.OK | wx.ICON_WARNING, self)
+                elif path and not cancelled:
+                    answer = wx.MessageBox(
+                        "The installer has downloaded. Launch it now? SuperCC will close.",
+                        "Update ready", wx.YES_NO | wx.NO_DEFAULT | wx.ICON_QUESTION, self)
+                    if answer == wx.YES:
+                        try:
+                            os.startfile(str(path))
+                        except OSError as exc:
+                            wx.MessageBox("Could not launch installer.\n" + str(exc), "Updates",
+                                          wx.OK | wx.ICON_WARNING, self)
+                        else:
+                            self.Close()
+                    else:
+                        self.SetStatusText("Installer saved to " + str(path))
+                return
+        if self.download_dialog and self.update_cancel and not self.update_cancel.is_set():
+            keep_going, _ = self.download_dialog.Update(self.download_percent, "Downloading installer…")
+            if not keep_going:
+                self.update_cancel.set()
+
+    def third_party_notices(self):
+        root = Path(__file__).parent
+        files = [root / "THIRD_PARTY_NOTICES.md"] + sorted((root / "licenses").glob("*.txt"))
+        dialog = wx.Dialog(self, title="Third-party notices", size=(820, 600),
+                           style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
+        box = wx.BoxSizer(wx.VERTICAL)
+        body = wx.BoxSizer(wx.HORIZONTAL)
+        topics = wx.ListBox(dialog, choices=[p.name for p in files], size=(180, -1))
+        topics.SetName("License documents")
+        text = wx.TextCtrl(dialog, style=wx.TE_MULTILINE | wx.TE_READONLY)
+        text.SetName("License text")
+        body.Add(topics, 0, wx.EXPAND | wx.RIGHT, 10)
+        body.Add(text, 1, wx.EXPAND)
+        box.Add(body, 1, wx.EXPAND | wx.ALL, 10)
+
+        def show(event=None):
+            index = topics.GetSelection()
+            if index != wx.NOT_FOUND:
+                try:
+                    text.SetValue(files[index].read_text(encoding="utf-8-sig"))
+                except OSError as exc:
+                    text.SetValue("Could not read notice: " + str(exc))
+                text.SetInsertionPoint(0)
+
+        topics.Bind(wx.EVT_LISTBOX, show)
+        topics.SetSelection(0)
+        show()
+        close = wx.Button(dialog, wx.ID_CLOSE)
+        close.Bind(wx.EVT_BUTTON, lambda e: dialog.EndModal(wx.ID_CLOSE))
+        box.Add(close, 0, wx.ALIGN_RIGHT | wx.ALL, 10)
+        dialog.SetSizer(box)
+        topics.SetFocus()
+        dialog.ShowModal()
+        dialog.Destroy()
 
     def help(self, event=None):
         try:
@@ -590,7 +766,52 @@ class MainFrame(wx.Frame):
         dialog.ShowModal()
         dialog.Destroy()
 
+    def whats_new(self):
+        try:
+            notes = Path(__file__).with_name("CHANGELOG.md").read_text(encoding="utf-8")
+        except OSError as exc:
+            wx.MessageBox("Could not open CHANGELOG.md: " + str(exc), "What's New",
+                          wx.OK | wx.ICON_ERROR, self)
+            return
+        dialog = wx.Dialog(self, title="What's New in SuperCC", size=(620, 440),
+                           style=wx.DEFAULT_DIALOG_STYLE | wx.RESIZE_BORDER)
+        box = wx.BoxSizer(wx.VERTICAL)
+        text = wx.TextCtrl(dialog, style=wx.TE_MULTILINE | wx.TE_READONLY | wx.TE_RICH2)
+        text.SetName("What's New")
+        normal = dialog.GetFont()
+        normal.SetPointSize(self.state["settings"]["font_size"])
+        for line in notes.splitlines():
+            heading = len(line) - len(line.lstrip("#"))
+            if heading and line[heading:heading+1] == " ":
+                font = wx.Font(normal)
+                font.SetPointSize(normal.GetPointSize() + max(1, 5 - heading))
+                font.SetWeight(wx.FONTWEIGHT_BOLD)
+                content = line[heading:].strip()
+            else:
+                font, content = normal, line
+            text.SetDefaultStyle(wx.TextAttr(wx.NullColour, wx.NullColour, font))
+            text.AppendText(content + "\n")
+        text.SetInsertionPoint(0)
+        box.Add(text, 1, wx.EXPAND | wx.ALL, 10)
+        close = wx.Button(dialog, wx.ID_CLOSE)
+        close.Bind(wx.EVT_BUTTON, lambda e: dialog.EndModal(wx.ID_CLOSE))
+        box.Add(close, 0, wx.ALIGN_RIGHT | wx.ALL, 10)
+        dialog.SetSizer(box)
+        text.SetFocus()
+        dialog.ShowModal()
+        dialog.Destroy()
+
     def close(self, event):
+        if self.download_dialog and event.CanVeto():
+            self.update_cancel.set()
+            event.Veto()
+            return
+        self.closing = True
+        self.update_timer.Stop()
+        if self.update_cancel:
+            self.update_cancel.set()
+        if self.startup_check:
+            self.startup_check.Stop()
         if self.settings_timer and self.settings_timer.IsRunning():
             self.settings_timer.Stop()
             self.save_settings()
